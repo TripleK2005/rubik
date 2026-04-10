@@ -1,0 +1,6 @@
+{
+    "Logic Solver (Thuật toán giải)": "Kết nối với một thư viện JavaScript chuyên dụng như rubiks-cube-solver hoặc một API viết bằng Python (sử dụng thuật toán Kociemba) để xử lý logic tìm đường đi.",
+    "Thư viện 3D Rendering": "Kết nối với Three.js hoặc React Three Fiber. Đây là \"Link\" quan trọng nhất để biến các ký tự khô khan thành hình ảnh 3D chuyển động.",
+    "Database (Supabase)": "(Tùy chọn) Kết nối để lưu trữ lịch sử các lần giải hoặc bảng xếp hạng thời gian giải của người dùng.",
+    "Camera Integration": "Sử dụng API trình duyệt (WebRTC) kết hợp với thư viện nhận diện màu sắc (như OpenCV.js) để tự động nhập trạng thái khối Rubik."
+}
