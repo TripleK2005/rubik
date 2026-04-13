@@ -1,20 +1,21 @@
 /**
  * RubikCube.js - Three.js 3D Mesh Manager
  *
- * 1. Tao 26 cubie mesh (MeshStandardMaterial)
- * 2. Ap mau tu state54 thong qua coordinateMapper
- * 3. Xoay mat bang Pivot Group pattern + GSAP animation
- *    -> Sau xoay: detach cubies, snap position, xoa pivot
- *    -> Tranh hoan toan loi "loan toa do" / gimbal lock
+ * Key fix (applyColors):
+ *   Sau khi cubie bị xoay, quaternion của group thay đổi.
+ *   Sticker ban đầu có local normal (0,1,0) giờ có thể đang nhìn về (1,0,0).
+ *   => Phải transform local normal qua group.quaternion để biết sticker
+ *      đang THỰC SỰ nằm ở mặt nào trong world space, rồi mới gọi getFaceIndex.
  */
 
 import * as THREE from 'three';
 import { gsap } from 'gsap';
 import { FACE_COLORS } from './colors.js';
-import { getFaceIndex, solvedState } from './coordinateMapper.js';
+import { getFaceIndex, normalToFace, solvedState } from './coordinateMapper.js';
 
 const GAP = 1.05;
 
+// Local normals (trong không gian cubie) cho từng mặt
 const FACE_NORMALS = [
   { nx: 1,  ny: 0,  nz: 0,  face: 'R' },
   { nx: -1, ny: 0,  nz: 0,  face: 'L' },
@@ -41,6 +42,8 @@ export class RubikCube {
     this._buildCubies();
   }
 
+  // ─── Build ─────────────────────────────────────────────────────────────────
+
   _buildCubies() {
     for (let x = -1; x <= 1; x++) {
       for (let y = -1; y <= 1; y++) {
@@ -59,7 +62,7 @@ export class RubikCube {
     const group = new THREE.Group();
     group.position.set(x * GAP, y * GAP, z * GAP);
 
-    // Than cubie den
+    // Thân cubie đen
     const bodyGeo = new THREE.BoxGeometry(1.0, 1.0, 1.0);
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0x0d0d0d,
@@ -69,11 +72,10 @@ export class RubikCube {
     const bodyMesh = new THREE.Mesh(bodyGeo, Array(6).fill(bodyMat));
     group.add(bodyMesh);
 
-    // Stickers - BoxGeometry mong (day = 0.025) thay PlaneGeometry
-    // De tranh z-fighting va render sac net hon
+    // Stickers – BoxGeometry mỏng, sắc nét hơn PlaneGeometry
     const stickerMeshes = {};
-    const stickerT = 0.025; // do day sticker
-    const stickerW = 0.80;  // chieu rong/cao sticker
+    const stickerT = 0.025;
+    const stickerW = 0.80;
 
     FACE_NORMALS.forEach(({ nx, ny, nz, face }) => {
       const isOuter =
@@ -96,7 +98,10 @@ export class RubikCube {
       const mesh = new THREE.Mesh(geo, mat);
       const offset = 0.5 + stickerT / 2;
       mesh.position.set(nx * offset, ny * offset, nz * offset);
-      mesh.userData = { face };
+
+      // 🔑 Lưu local normal gốc để dùng trong applyColors
+      mesh.userData = { localNormal: new THREE.Vector3(nx, ny, nz) };
+
       group.add(mesh);
       stickerMeshes[face] = mesh;
     });
@@ -105,18 +110,51 @@ export class RubikCube {
     return { group, stickerMeshes };
   }
 
-  // Ap mau tu state54
+  // ─── Áp màu từ state54 ─────────────────────────────────────────────────────
+  //
+  // FIX: Không dùng face key gốc. Thay vào đó:
+  //   1. Lấy world quaternion của cubie group
+  //   2. Xoay local normal của sticker qua quaternion đó
+  //   3. Làm tròn về trục closest → biết sticker đang "nhìn" về mặt nào
+  //   4. Gọi getFaceIndex(pos, worldFace) để lấy màu đúng
+  //
   applyColors(state54) {
     this._state54 = [...state54];
+
+    // Vector tái sử dụng để tránh GC
+    const worldNormal = new THREE.Vector3();
+    const worldQuat   = new THREE.Quaternion();
+
     this.cubies.forEach(({ group, stickerMeshes }) => {
+      // Vị trí grid (tọa độ integer space) của cubie này
       const pos = new THREE.Vector3(
         Math.round(group.userData.gx),
         Math.round(group.userData.gy),
         Math.round(group.userData.gz),
       );
-      Object.entries(stickerMeshes).forEach(([face, mesh]) => {
-        const idx = getFaceIndex(pos, face);
-        if (idx >= 0) {
+
+      // World quaternion của cubie (scene là root, không có rotation riêng)
+      group.getWorldQuaternion(worldQuat);
+
+      Object.values(stickerMeshes).forEach((mesh) => {
+        // 1. Lấy local normal gốc của sticker này
+        const { localNormal } = mesh.userData;
+
+        // 2. Transform sang world space
+        worldNormal.copy(localNormal).applyQuaternion(worldQuat);
+
+        // 3. Làm tròn về trục gần nhất (±1 trên một trục, ~0 trên hai trục còn lại)
+        const wx = Math.round(worldNormal.x);
+        const wy = Math.round(worldNormal.y);
+        const wz = Math.round(worldNormal.z);
+
+        // 4. Map sang tên mặt
+        const currentFace = normalToFace(wx, wy, wz);
+        if (!currentFace) return;
+
+        // 5. Tra index trong mảng 54 theo VỊ TRÍ + MẶT THỰC TẾ
+        const idx = getFaceIndex(pos, currentFace);
+        if (idx >= 0 && idx < state54.length) {
           const colorKey = state54[idx];
           mesh.material.color.setHex(FACE_COLORS[colorKey] ?? FACE_COLORS.X);
         }
@@ -124,7 +162,8 @@ export class RubikCube {
     });
   }
 
-  // Xoay mat voi Pivot Group pattern + GSAP
+  // ─── Xoay mặt – Pivot Group + GSAP ────────────────────────────────────────
+
   rotateFace(move, newState54, onComplete) {
     if (this.isAnimating) return;
     this.isAnimating = true;
@@ -133,25 +172,24 @@ export class RubikCube {
     const def = MOVE_DEF[base];
     if (!def) { this.isAnimating = false; return; }
 
-    const isPrime = move.includes("'");
+    const isPrime  = move.includes("'");
     const isDouble = move.includes('2');
-    const angle = (Math.PI / 2) * def.dir * (isPrime ? -1 : 1) * (isDouble ? 2 : 1);
+    const angle    = (Math.PI / 2) * def.dir * (isPrime ? -1 : 1) * (isDouble ? 2 : 1);
     const duration = isDouble ? 0.4 : 0.28;
 
-    // 1. Tao pivot tam thoi
+    // 1. Tạo pivot
     const pivot = new THREE.Group();
     this.scene.add(pivot);
 
-    // 2. Tim 9 cubies thuoc mat nay
-    const selected = this.cubies.filter(({ group }) => {
-      const val = Math.round(group.userData['g' + def.axis]);
-      return val === def.val;
-    });
+    // 2. Filter 9 cubies thuộc mặt
+    const selected = this.cubies.filter(({ group }) =>
+      Math.round(group.userData['g' + def.axis]) === def.val
+    );
 
-    // 3. Gom vao pivot
+    // 3. Gom vào pivot
     selected.forEach(({ group }) => pivot.attach(group));
 
-    // 4. GSAP tween voi power2.inOut (easeInOutCubic)
+    // 4. GSAP tween – power2.inOut
     const tweenTarget = { angle: 0 };
     gsap.to(tweenTarget, {
       angle,
@@ -161,10 +199,11 @@ export class RubikCube {
         pivot.rotation[def.axis] = tweenTarget.angle;
       },
       onComplete: () => {
-        // 5. Detach cubies + snap positions
+        // 5. Detach + snap
         selected.forEach(({ group }) => {
           this.scene.attach(group);
 
+          // Snap vị trí về grid
           group.position.x = Math.round(group.position.x / GAP) * GAP;
           group.position.y = Math.round(group.position.y / GAP) * GAP;
           group.position.z = Math.round(group.position.z / GAP) * GAP;
@@ -173,7 +212,7 @@ export class RubikCube {
           group.userData.gy = Math.round(group.position.y / GAP);
           group.userData.gz = Math.round(group.position.z / GAP);
 
-          // Snap quaternion ve 90 do
+          // Snap quaternion về 90° boundaries
           const q = group.quaternion;
           q.x = Math.round(q.x * 2) / 2;
           q.y = Math.round(q.y * 2) / 2;
@@ -182,10 +221,10 @@ export class RubikCube {
           q.normalize();
         });
 
-        // 6. Xoa pivot
+        // 6. Xóa pivot
         this.scene.remove(pivot);
 
-        // 7. Ap lai mau tu newState54
+        // 7. Áp màu – lúc này quaternion đã snap, worldNormal sẽ chính xác
         this.applyColors(newState54);
 
         this.isAnimating = false;
@@ -193,6 +232,8 @@ export class RubikCube {
       },
     });
   }
+
+  // ─── Dispose ───────────────────────────────────────────────────────────────
 
   dispose() {
     this.cubies.forEach(({ group }) => {
