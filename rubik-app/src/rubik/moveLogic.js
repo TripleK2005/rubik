@@ -54,17 +54,15 @@ export function applyMoveToState(state, move) {
     // ── U ──────────────────────────────────────────────────────────────
     case 'U': {
       setSlice('U', rotateFaceArr(s, base.U));
-      // F-top → L-top → B-top → R-top (columns 0,1,2 of each)
-      // Actually: R-top → F-top → L-top → B-top stays with CW U
-      // U CW: F[0,1,2] ← R[0,1,2] ← B[0,1,2] ← L[0,1,2] ← F[0,1,2]
+      // U CW: L[0,1,2] ← F[0,1,2], B[0,1,2] ← L[0,1,2], R[0,1,2] ← B[0,1,2], F[0,1,2] ← R[0,1,2]
       const [r0, r1, r2] = [get('R', 0), get('R', 1), get('R', 2)];
       const [f0, f1, f2] = [get('F', 0), get('F', 1), get('F', 2)];
       const [l0, l1, l2] = [get('L', 0), get('L', 1), get('L', 2)];
       const [b0, b1, b2] = [get('B', 0), get('B', 1), get('B', 2)];
-      s[base.R + 0] = f0; s[base.R + 1] = f1; s[base.R + 2] = f2;
-      s[base.B + 0] = r0; s[base.B + 1] = r1; s[base.B + 2] = r2;
-      s[base.L + 0] = b0; s[base.L + 1] = b1; s[base.L + 2] = b2;
-      s[base.F + 0] = l0; s[base.F + 1] = l1; s[base.F + 2] = l2;
+      s[base.L + 0] = f0; s[base.L + 1] = f1; s[base.L + 2] = f2;
+      s[base.B + 0] = l0; s[base.B + 1] = l1; s[base.B + 2] = l2;
+      s[base.R + 0] = b0; s[base.R + 1] = b1; s[base.R + 2] = b2;
+      s[base.F + 0] = r0; s[base.F + 1] = r1; s[base.F + 2] = r2;
       break;
     }
     case "U'": return applyMoveToState(applyMoveToState(applyMoveToState(state, 'U'), 'U'), 'U');
@@ -73,15 +71,15 @@ export function applyMoveToState(state, move) {
     // ── D ──────────────────────────────────────────────────────────────
     case 'D': {
       setSlice('D', rotateFaceArr(s, base.D));
-      // D CW: F[6,7,8] ← L[6,7,8] ← B[6,7,8] ← R[6,7,8]
+      // D CW: R[6,7,8] ← F[6,7,8], B[6,7,8] ← R[6,7,8], L[6,7,8] ← B[6,7,8], F[6,7,8] ← L[6,7,8]
       const [r6, r7, r8] = [get('R', 6), get('R', 7), get('R', 8)];
       const [f6, f7, f8] = [get('F', 6), get('F', 7), get('F', 8)];
       const [l6, l7, l8] = [get('L', 6), get('L', 7), get('L', 8)];
       const [b6, b7, b8] = [get('B', 6), get('B', 7), get('B', 8)];
-      s[base.F + 6] = r6; s[base.F + 7] = r7; s[base.F + 8] = r8;
-      s[base.L + 6] = f6; s[base.L + 7] = f7; s[base.L + 8] = f8;
-      s[base.B + 6] = l6; s[base.B + 7] = l7; s[base.B + 8] = l8;
-      s[base.R + 6] = b6; s[base.R + 7] = b7; s[base.R + 8] = b8;
+      s[base.R + 6] = f6; s[base.R + 7] = f7; s[base.R + 8] = f8;
+      s[base.B + 6] = r6; s[base.B + 7] = r7; s[base.B + 8] = r8;
+      s[base.L + 6] = b6; s[base.L + 7] = b7; s[base.L + 8] = b8;
+      s[base.F + 6] = l6; s[base.F + 7] = l7; s[base.F + 8] = l8;
       break;
     }
     case "D'": return applyMoveToState(applyMoveToState(applyMoveToState(state, 'D'), 'D'), 'D');

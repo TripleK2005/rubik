@@ -26,19 +26,22 @@ const FACE_NORMALS = [
 ];
 
 const MOVE_DEF = {
-  R:  { axis: 'x', val:  1, dir:  1 },
-  L:  { axis: 'x', val: -1, dir: -1 },
-  U:  { axis: 'y', val:  1, dir:  1 },
-  D:  { axis: 'y', val: -1, dir: -1 },
-  F:  { axis: 'z', val:  1, dir:  1 },
-  B:  { axis: 'z', val: -1, dir: -1 },
+  R:  { axis: 'x', val:  1, dir: -1 },  // CW từ phải: front→up   (θ = -π/2)
+  L:  { axis: 'x', val: -1, dir:  1 },  // CW từ trái: front→down (θ = +π/2)
+  U:  { axis: 'y', val:  1, dir: -1 },  // CW từ trên: front→left (θ = -π/2)
+  D:  { axis: 'y', val: -1, dir:  1 },  // CW từ dưới: front→right (θ = +π/2)
+  F:  { axis: 'z', val:  1, dir: -1 },  // CW từ trước: top→right  (θ = -π/2)
+  B:  { axis: 'z', val: -1, dir:  1 },  // CW từ sau: top→left(world) (θ = +π/2)
 };
+
 
 export class RubikCube {
   constructor(scene) {
     this.scene = scene;
     this.cubies = [];
     this.isAnimating = false;
+    this.group = new THREE.Group();
+    this.scene.add(this.group);
     this._buildCubies();
   }
 
@@ -51,7 +54,7 @@ export class RubikCube {
           if (x === 0 && y === 0 && z === 0) continue;
           const cubie = this._createCubie(x, y, z);
           this.cubies.push(cubie);
-          this.scene.add(cubie.group);
+          this.group.add(cubie.group);
         }
       }
     }
@@ -122,8 +125,8 @@ export class RubikCube {
     this._state54 = [...state54];
 
     // Vector tái sử dụng để tránh GC
-    const worldNormal = new THREE.Vector3();
-    const worldQuat   = new THREE.Quaternion();
+    const groupNormal = new THREE.Vector3();
+    const groupQuat   = new THREE.Quaternion();
 
     this.cubies.forEach(({ group, stickerMeshes }) => {
       // Vị trí grid (tọa độ integer space) của cubie này
@@ -133,20 +136,22 @@ export class RubikCube {
         Math.round(group.userData.gz),
       );
 
-      // World quaternion của cubie (scene là root, không có rotation riêng)
-      group.getWorldQuaternion(worldQuat);
+      // Lấy quaternion của cubie (local space của CUBE GROUP)
+      // KHÔNG dùng getWorldQuaternion, nếu không việc Lật toàn bộ khối 180 độ 
+      // sẽ làm hỏng ánh xạ và khiến màu tự "nhảy" trở lại mặt định!
+      groupQuat.copy(group.quaternion);
 
       Object.values(stickerMeshes).forEach((mesh) => {
         // 1. Lấy local normal gốc của sticker này
         const { localNormal } = mesh.userData;
 
-        // 2. Transform sang world space
-        worldNormal.copy(localNormal).applyQuaternion(worldQuat);
+        // 2. Transform sang không gian của CUBE GROUP
+        groupNormal.copy(localNormal).applyQuaternion(groupQuat);
 
-        // 3. Làm tròn về trục gần nhất (±1 trên một trục, ~0 trên hai trục còn lại)
-        const wx = Math.round(worldNormal.x);
-        const wy = Math.round(worldNormal.y);
-        const wz = Math.round(worldNormal.z);
+        // 3. Làm tròn về trục gần nhất
+        const wx = Math.round(groupNormal.x);
+        const wy = Math.round(groupNormal.y);
+        const wz = Math.round(groupNormal.z);
 
         // 4. Map sang tên mặt
         const currentFace = normalToFace(wx, wy, wz);
@@ -177,9 +182,9 @@ export class RubikCube {
     const angle    = (Math.PI / 2) * def.dir * (isPrime ? -1 : 1) * (isDouble ? 2 : 1);
     const duration = isDouble ? 0.4 : 0.28;
 
-    // 1. Tạo pivot
+    // 1. Tạo pivot trong group
     const pivot = new THREE.Group();
-    this.scene.add(pivot);
+    this.group.add(pivot);
 
     // 2. Filter 9 cubies thuộc mặt
     const selected = this.cubies.filter(({ group }) =>
@@ -201,7 +206,7 @@ export class RubikCube {
       onComplete: () => {
         // 5. Detach + snap
         selected.forEach(({ group }) => {
-          this.scene.attach(group);
+          this.group.attach(group);
 
           // Snap vị trí về grid
           group.position.x = Math.round(group.position.x / GAP) * GAP;
@@ -222,7 +227,7 @@ export class RubikCube {
         });
 
         // 6. Xóa pivot
-        this.scene.remove(pivot);
+        this.group.remove(pivot);
 
         // 7. Áp màu – lúc này quaternion đã snap, worldNormal sẽ chính xác
         this.applyColors(newState54);
@@ -236,8 +241,8 @@ export class RubikCube {
   // ─── Dispose ───────────────────────────────────────────────────────────────
 
   dispose() {
+    this.scene.remove(this.group);
     this.cubies.forEach(({ group }) => {
-      this.scene.remove(group);
       group.traverse(obj => {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {

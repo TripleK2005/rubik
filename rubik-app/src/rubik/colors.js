@@ -1,10 +1,10 @@
 // Official WCA Rubik color palette
 export const FACE_COLORS = {
   U: 0xffffff, // White  – Top
-  R: 0xb71234, // Red    – Right
+  R: 0x800000, // Red    – Right
   F: 0x009b48, // Green  – Front
   D: 0xffd500, // Yellow – Bottom
-  L: 0xff5800, // Orange – Left
+  L: 0xf38b0d, // Orange – Left
   B: 0x0046ad, // Blue   – Back
   X: 0x111111, // Black  – Hidden / inner face
 };
