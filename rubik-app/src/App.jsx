@@ -11,7 +11,7 @@
  *  RubikViewer (3D)     ← rotateFace(move, newState54)  [animation]
  */
 
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import RubikViewer from './components/RubikViewer.jsx';
 import ControlPanel from './components/ControlPanel.jsx';
 import ScrambleBar from './components/ScrambleBar.jsx';
@@ -22,6 +22,7 @@ import {
   isSolved,
 } from './rubik/moveLogic.js';
 import { solvedState } from './rubik/coordinateMapper.js';
+import { findStepTargets } from './rubik/targetFinder.js';
 
 export default function App() {
   const viewerRef = useRef(null);
@@ -30,64 +31,94 @@ export default function App() {
   const [solved, setSolved] = useState(true);
   const [lastScramble, setLastScramble] = useState([]);
   const [mode, setMode] = useState('tutorial'); // 'free' | 'tutorial'
+  const [speed, setSpeed] = useState(1.0); // Animation speed factor
   const moveQueueRef = useRef([]);
   const processingRef = useRef(false);
+  const queueIdRef = useRef(0); // Dùng để xác thực (invalidate) callback rác sau khi reset
   // FIX: lưu callback ở ref — tránh bị mất khi queue đang chạy
   const onQueueDoneRef = useRef(null);
+  // Track tutorial step để refresh highlight sau mỗi move
+  const activeStepRef = useRef(0);
+  // Mirror mode vào ref để dùng trong processQueue callback (tránh stale closure)
+  const modeRef = useRef('tutorial');
+  modeRef.current = mode;
 
   const [faceMap, setFaceMap] = useState(null);
   const handleCameraChange = useCallback((map) => setFaceMap(map), []);
 
   // ── Queue animation (FIFO) ────────────────────────────────────────────────
-  const processQueue = useCallback(() => {
-    if (processingRef.current || moveQueueRef.current.length === 0) {
-      if (moveQueueRef.current.length === 0) {
+  const processQueue = useCallback((expectedQueueId) => {
+    if (expectedQueueId !== queueIdRef.current) return; // Bỏ qua nếu đây là callback của queue cũ (đã bị Reset)
+
+    // Quan trọng: nếu đang chạy 1 move thì không được đụng cờ processing,
+    // tránh trường hợp scramble enqueue liên tục làm mở khóa sai và chạy chồng animation.
+    if (processingRef.current) {
+      return;
+    }
+
+    if (moveQueueRef.current.length === 0) {
+      setSolved(isSolved(state54Ref.current));
+      if (onQueueDoneRef.current) {
         setAnimating(false);
-        processingRef.current = false;
-        setSolved(isSolved(state54Ref.current));
-        // Gọi và clear callback
         const cb = onQueueDoneRef.current;
         onQueueDoneRef.current = null;
-        cb?.();
+        setTimeout(() => cb(), 0);
+      } else {
+        setAnimating(false);
+      }
+      // Refresh highlight sau khi queue hết — state54 đã cập nhật đầy đủ
+      if (modeRef.current === 'tutorial' && viewerRef.current) {
+        if (isSolved(state54Ref.current)) {
+          viewerRef.current.clearHighlight();
+        } else {
+          const targets = findStepTargets(activeStepRef.current, state54Ref.current);
+          viewerRef.current.highlightCubies(targets);
+        }
       }
       return;
     }
 
-    processingRef.current = true;
     setAnimating(true);
+    processingRef.current = true;
 
     const { move, newState } = moveQueueRef.current.shift();
-    viewerRef.current?.rotateFace(move, newState, () => {
-      processingRef.current = false;
-      processQueue();
+    const currentQueueId = queueIdRef.current;
+    viewerRef.current?.rotateFace(move, newState, speed, () => {
+      if (currentQueueId === queueIdRef.current) {
+        processingRef.current = false;
+        processQueue(currentQueueId);
+      }
     });
-  }, []);
+  }, [speed]);
 
   const enqueueMove = useCallback((move) => {
     const newState = applyMoveToState(state54Ref.current, move);
     state54Ref.current = newState;
     moveQueueRef.current.push({ move, newState });
-    processQueue();
+    processQueue(queueIdRef.current);
   }, [processQueue]);
 
   // ── Free Play handlers ────────────────────────────────────────────────────
   const handleMove = useCallback((move) => enqueueMove(move), [enqueueMove]);
 
   const handleScramble = useCallback(() => {
+    setSpeed(1.0); // Reset tốc độ về chuẩn như Phase 2 (chậm rãi, không lỗi visual)
+    viewerRef.current?.clearHighlight();
     const moves = generateScramble(20);
     setLastScramble(moves);
     setSolved(false);
     moves.forEach(move => enqueueMove(move));
-  }, [enqueueMove]);
+  }, [enqueueMove, setSpeed]);
 
   const handleReset = useCallback(() => {
+    queueIdRef.current += 1; // Invalidate mọi animation đang chạy (nếu có)
     moveQueueRef.current = [];
     processingRef.current = false;
     onQueueDoneRef.current = null;
     setAnimating(false);
     const fresh = solvedState();
     state54Ref.current = fresh;
-    viewerRef.current?.resetColors(fresh);
+    viewerRef.current?.resetGeometry(fresh); // FIX: Cần rebuild lại hoàn toàn 3D Grid nếu đang kẹt animation
     setSolved(true);
     setLastScramble([]);
   }, []);
@@ -110,6 +141,36 @@ export default function App() {
     });
   }, [animating, enqueueMove, faceMap]);
 
+  // Hook up Highlighting
+  const handleActiveStepChange = useCallback((stepIdx) => {
+    activeStepRef.current = stepIdx; // Track bước hiện tại để refresh sau move
+    if (!viewerRef.current || !state54Ref.current) return;
+
+    if (isSolved(state54Ref.current)) {
+      viewerRef.current.clearHighlight();
+      return;
+    }
+
+    if (mode === 'tutorial') {
+      const targets = findStepTargets(stepIdx, state54Ref.current);
+      viewerRef.current.highlightCubies(targets);
+    } else {
+      viewerRef.current.clearHighlight();
+    }
+  }, [mode]);
+
+  // Call handleActiveStepChange whenever state54 updates to keep highlight synced
+  useEffect(() => {
+    // We can't know the stepIdx easily here without storing it in state, 
+    // so we let the TutorialPanel trigger it via onActiveStepChange.
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'free') {
+      viewerRef.current?.clearHighlight();
+    }
+  }, [mode]);
+
   return (
     <div className="app">
       {/* Header */}
@@ -129,7 +190,7 @@ export default function App() {
         <section className="viewer-section" aria-label="3D Rubik Cube">
           <RubikViewer ref={viewerRef} onCameraChange={handleCameraChange} />
           {/* Flip Cube Button */}
-          <button 
+          <button
             className="flip-cube-btn"
             onClick={() => viewerRef.current?.flipCube()}
             title="Lật ngược khối Rubik 180 độ"
@@ -188,6 +249,9 @@ export default function App() {
               onReset={handleReset}
               disabled={animating}
               state54={state54Ref.current}
+              onActiveStepChange={handleActiveStepChange}
+              speed={speed}
+              onSpeedChange={setSpeed}
             />
           )}
         </aside>

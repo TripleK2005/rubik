@@ -9,7 +9,7 @@
  * 5. Reset button trong tutorial
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { TUTORIAL_STEPS } from '../rubik/algorithms.js';
 import { parseAlgorithm, formatAlgorithm } from '../rubik/notationParser.js';
 import { detectCompletedStep } from '../rubik/stateDetector.js';
@@ -72,8 +72,21 @@ function AlgoCard({ algo, stepColor, stepGlow, onPlayAll, onStepForward, disable
       </div>
 
       {algo.svgState && (
-        <div className="algo-illustration">
-          <MiniCubeSVG state={algo.svgState} size={60} />
+        <div style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          alignSelf: 'center',
+          width: '72px',
+          height: '72px',
+          flexShrink: 0,
+          background: 'rgba(0,0,0,0.35)',
+          borderRadius: '10px',
+          border: '1px solid rgba(255,255,255,0.08)',
+          overflow: 'hidden',
+          margin: '4px 0',
+        }}>
+          <MiniCubeSVG state={algo.svgState} size={64} />
         </div>
       )}
 
@@ -157,7 +170,7 @@ function NotationInput({ onPlay, onStep, disabled }) {
   const handlePlayAll = () => {
     if (!parsedMoves.length || disabled) return;
     setStepIdx(-1);
-    onPlay(parsedMoves, () => {});
+    onPlay(parsedMoves, () => { });
   };
 
   const handleStep = () => {
@@ -168,7 +181,7 @@ function NotationInput({ onPlay, onStep, disabled }) {
       return;
     }
     setStepIdx(next);
-    onStep([parsedMoves[next]], () => {});
+    onStep([parsedMoves[next]], () => { });
   };
 
   const handleClear = () => {
@@ -244,7 +257,7 @@ function NotationInput({ onPlay, onStep, disabled }) {
 
 function StateHintBanner({ completedStep, onJumpToStep }) {
   if (completedStep === 0) return null;
-  if (completedStep >= 6) {
+  if (completedStep >= TUTORIAL_STEPS.length) {
     return (
       <div className="state-hint solved-hint">
         <span>✨</span>
@@ -273,12 +286,23 @@ function StateHintBanner({ completedStep, onJumpToStep }) {
 
 // ─── Main Tutorial Panel ───────────────────────────────────────────────────
 
-export default function TutorialPanel({ onPlayAlgorithm, onReset, disabled, state54 }) {
+export default function TutorialPanel({ onPlayAlgorithm, onReset, disabled, state54, onActiveStepChange, speed, onSpeedChange }) {
   const [activeStep, setActiveStep] = useState(0);
   const [playingAlgo, setPlayingAlgo] = useState(null);
 
   // State detection
   const completedStep = state54 ? detectCompletedStep(state54) : 0;
+
+  // Auto-advance step
+  useEffect(() => {
+    if (completedStep > activeStep && completedStep < TUTORIAL_STEPS.length) {
+      setActiveStep(completedStep);
+    }
+  }, [completedStep, activeStep]);
+
+  useEffect(() => {
+    onActiveStepChange?.(activeStep);
+  }, [activeStep, onActiveStepChange]);
 
   const step = TUTORIAL_STEPS[activeStep];
 
@@ -318,22 +342,31 @@ export default function TutorialPanel({ onPlayAlgorithm, onReset, disabled, stat
               borderColor: step.color + '55',
             }}
           >
-            Bước {step.phase}/6
+            Bước {step.phase}/{TUTORIAL_STEPS.length}
           </span>
         </div>
       </div>
 
-      {/* State Hint Banner */}
+      {/* Speed Slider & Header Row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+        <h2 style={{ margin: 0, fontSize: '20px' }}>Học Giải Rubik 3x3</h2>
+        <div className="speed-control" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '12px', color: '#aaa' }}>Tốc độ:</span>
+          <input
+            type="range"
+            min="0.5" max="2.0" step="0.5"
+            value={speed || 1.0}
+            onChange={(e) => onSpeedChange?.(parseFloat(e.target.value))}
+            disabled={disabled}
+          />
+          <span style={{ fontSize: '12px', width: '24px' }}>x{speed || 1.0}</span>
+        </div>
+      </div>
+
+      <StepDots current={activeStep} completedStep={completedStep} onSelect={setActiveStep} />      {/* State Hint Banner */}
       <StateHintBanner
         completedStep={completedStep}
         onJumpToStep={setActiveStep}
-      />
-
-      {/* Step Dots */}
-      <StepDots
-        current={activeStep}
-        completedStep={completedStep}
-        onSelect={setActiveStep}
       />
 
       {/* Step Card */}

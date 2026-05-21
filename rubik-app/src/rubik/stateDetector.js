@@ -82,7 +82,7 @@ export function hasSolved(state) {
 }
 
 /**
- * Phát hiện bước hiện tại người dùng đang ở (0-based, -1 = chưa bắt đầu/scrambled)
+ * Phát hiện bước hiện tại người dùng đang ở (0-based)
  * Trả về số bước cao nhất đã hoàn thành (0 = chưa có, 1-6 = đã xong bước đó)
  */
 export function detectCompletedStep(state) {

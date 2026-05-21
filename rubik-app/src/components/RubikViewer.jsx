@@ -17,12 +17,12 @@ import gsap from 'gsap';
 // ─── Face Map Computation ──────────────────────────────────────────────────
 
 const FACE_NORMALS_VEC = {
-  U: new THREE.Vector3(0,  1,  0),
-  D: new THREE.Vector3(0, -1,  0),
-  R: new THREE.Vector3(1,  0,  0),
-  L: new THREE.Vector3(-1, 0,  0),
-  F: new THREE.Vector3(0,  0,  1),
-  B: new THREE.Vector3(0,  0, -1),
+  U: new THREE.Vector3(0, 1, 0),
+  D: new THREE.Vector3(0, -1, 0),
+  R: new THREE.Vector3(1, 0, 0),
+  L: new THREE.Vector3(-1, 0, 0),
+  F: new THREE.Vector3(0, 0, 1),
+  B: new THREE.Vector3(0, 0, -1),
 };
 const OPPOSITE_FACE = { U: 'D', D: 'U', R: 'L', L: 'R', F: 'B', B: 'F' };
 
@@ -39,7 +39,7 @@ function findBestFace(dir, exclude) {
 function computeFaceMap(camera, cubeGroup) {
   const toCamera = camera.position.clone().normalize();
   const camRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
-  const camUp    = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+  const camUp = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
 
   // Bước đột phá: Tính toán mặt tuỳ thuộc vào góc xoay của toàn bộ khối Cube (ví dụ khi bị lật)
   if (cubeGroup) {
@@ -61,9 +61,9 @@ function computeFaceMap(camera, cubeGroup) {
   const vR = findBestFace(camRight, exAll);
 
   return {
-    F: vF,              B: OPPOSITE_FACE[vF],
-    U: vU,              D: OPPOSITE_FACE[vU],
-    R: vR,              L: OPPOSITE_FACE[vR],
+    F: vF, B: OPPOSITE_FACE[vF],
+    U: vU, D: OPPOSITE_FACE[vU],
+    R: vR, L: OPPOSITE_FACE[vR],
   };
 }
 
@@ -74,26 +74,35 @@ const RubikViewer = forwardRef(function RubikViewer({ onCameraChange }, ref) {
   const stateRef = useRef({});
 
   useImperativeHandle(ref, () => ({
-    rotateFace: (move, newState54, onComplete) => {
-      stateRef.current.cube?.rotateFace(move, newState54, onComplete);
+    rotateFace: (move, newState54, speed, onComplete) => {
+      stateRef.current.cube?.rotateFace(move, newState54, speed, onComplete);
     },
     isAnimating: () => stateRef.current.cube?.isAnimating ?? false,
     resetColors: (state54) => {
       stateRef.current.cube?.applyColors(state54);
     },
+    resetGeometry: (state54) => {
+      stateRef.current.cube?.resetGeometry(state54);
+    },
     get cube() {
       return stateRef.current.cube;
     },
     flipCube() {
-      const cubeGroup = stateRef.current.cube?.group;
-      if (!cubeGroup) return;
-      gsap.to(cubeGroup.rotation, {
-        x: cubeGroup.rotation.x + Math.PI,
+      const displayGroup = stateRef.current.cube?.displayGroup;
+      if (!displayGroup) return;
+      gsap.to(displayGroup.rotation, {
+        x: displayGroup.rotation.x + Math.PI,
         duration: 0.5,
         ease: 'power2.inOut',
-        onUpdate: () => onCameraChange?.(computeFaceMap(stateRef.current.camera, cubeGroup)),
-        onComplete: () => onCameraChange?.(computeFaceMap(stateRef.current.camera, cubeGroup))
+        onUpdate: () => onCameraChange?.(computeFaceMap(stateRef.current.camera, displayGroup)),
+        onComplete: () => onCameraChange?.(computeFaceMap(stateRef.current.camera, displayGroup))
       });
+    },
+    highlightCubies(positions) {
+      stateRef.current.cube?.highlightCubies(positions);
+    },
+    clearHighlight() {
+      stateRef.current.cube?.clearHighlight();
     }
   }));
 
@@ -154,7 +163,7 @@ const RubikViewer = forwardRef(function RubikViewer({ onCameraChange }, ref) {
     controls.maxPolarAngle = Math.PI;
 
     controls.addEventListener('change', () => {
-      onCameraChange?.(computeFaceMap(camera, stateRef.current.cube?.group));
+      onCameraChange?.(computeFaceMap(camera, stateRef.current.cube?.displayGroup));
     });
 
     // ── Rubik Cube ─────────────────────────────────────────────────────────
@@ -162,7 +171,7 @@ const RubikViewer = forwardRef(function RubikViewer({ onCameraChange }, ref) {
     stateRef.current.cube = cube;
 
     // Gửi faceMap ban đầu
-    onCameraChange?.(computeFaceMap(camera, cube.group));
+    onCameraChange?.(computeFaceMap(camera, cube.displayGroup));
 
     // ── Resize ─────────────────────────────────────────────────────────────
     const resizeObserver = new ResizeObserver(() => {
