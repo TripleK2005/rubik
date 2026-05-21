@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+rubik-app/node_modules/
+
+# Build output
+dist/
+rubik-app/dist/
+
+# Vite cache
+.vite/
+rubik-app/.vite/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+npm-debug.log*
+
+# Editor
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# OS
+.DS_Store
+Thumbs.db
